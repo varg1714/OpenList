@@ -21,6 +21,7 @@ type Addition struct {
 	CloudPlayDriverType   string `json:"cloud_play_driver_type" required:"true" default:"PikPak" type:"select" options:"PikPak,115 Cloud"`
 	FallbackPlay          bool   `json:"fallback_play" required:"false"`
 	CloudPlayDownloadPath string `json:"cloud_play_download_path" required:"false" help:"If empty then use global setting."`
+	CloudPlayWaitSeconds  int    `json:"cloud_play_wait_seconds" required:"false" type:"number" default:"60" help:"Seconds to wait for an offline download before giving up. 0 uses the default 60."`
 	Filter                string `json:"filter" required:"false" help:"Multi values must separated by commas."`
 	SubtitleScanTime      uint64 `json:"subtitle_scan_time" required:"true" type:"number" `
 	SubtitlesScanLimit    int    `json:"subtitles_scan_limit" required:"true" type:"number" `

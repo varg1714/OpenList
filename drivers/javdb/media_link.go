@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/OpenListTeam/OpenList/v4/internal/av"
 	"github.com/OpenListTeam/OpenList/v4/internal/db"
@@ -25,6 +26,9 @@ func (d *Javdb) cloudPlayMedia(ctx context.Context, args model.LinkArgs, provide
 	if err != nil {
 		return nil, err
 	}
+	if len(magnets) == 0 {
+		return nil, fmt.Errorf("no source magnet found for %s", file.Work.Code)
+	}
 	return tool.CloudPlay(ctx, args, provider, d.CloudPlayDownloadPath, &model.EmbyFileObj{
 		ObjThumb: model.ObjThumb{Object: model.Object{
 			Name:     fileName,
@@ -33,7 +37,7 @@ func (d *Javdb) cloudPlayMedia(ctx context.Context, args model.LinkArgs, provide
 		}},
 		WorkID:     file.WorkID,
 		FilmFileID: file.ID,
-	}, magnets)
+	}, magnets[0], time.Duration(d.CloudPlayWaitSeconds)*time.Second)
 }
 
 func (d *Javdb) mediaMagnets(_ context.Context, work model.FilmWork) ([]model.SourceMagnet, error) {

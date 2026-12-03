@@ -28,6 +28,9 @@ func (d *FC2) cloudPlayMedia(ctx context.Context, args model.LinkArgs, file mode
 	if err != nil {
 		return nil, err
 	}
+	if len(magnets) == 0 {
+		return nil, fmt.Errorf("no source magnet found for %s", file.Work.Code)
+	}
 	return tool.CloudPlay(ctx, args, d.CloudPlayDriverType, d.CloudPlayDownloadPath, &model.EmbyFileObj{
 		ObjThumb: model.ObjThumb{Object: model.Object{
 			Name:     fileName,
@@ -36,7 +39,7 @@ func (d *FC2) cloudPlayMedia(ctx context.Context, args model.LinkArgs, file mode
 		}},
 		WorkID:     file.WorkID,
 		FilmFileID: file.ID,
-	}, magnets)
+	}, magnets[0], 0)
 }
 
 func (d *FC2) mediaMagnets(_ context.Context, work model.FilmWork) ([]model.SourceMagnet, error) {

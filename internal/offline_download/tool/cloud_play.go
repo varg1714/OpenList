@@ -19,7 +19,13 @@ import (
 	"time"
 )
 
-func downloadMagnet(ctx context.Context, driverType string, driverPath string, magnet string, fileName string) (*Status, *DownloadTask, error) {
+const defaultCloudPlayWait = 60 * time.Second
+
+// downloadPollInterval is how long the cloud-play wait loop sleeps between two
+// status polls. Tests shorten it.
+var downloadPollInterval = 2 * time.Second
+
+func downloadMagnet(ctx context.Context, driverType string, driverPath string, magnet string, fileName string, wait time.Duration) (*Status, *DownloadTask, error) {
 
 	// 1. 下载该文件
 	task, err := AddURL(ctx, &AddURLArgs{
@@ -37,42 +43,53 @@ func downloadMagnet(ctx context.Context, driverType string, driverPath string, m
 	utils.Log.Infof("提交离线下载任务：%s", fileName)
 	downloadTask := task.(*DownloadTask)
 
-	i := 0
-	completed := false
-	status, err := downloadTask.tool.Status(downloadTask)
-
-	for i < 15 && !completed {
-		if err != nil {
-			return nil, nil, err
-		}
-		if downloadTask.GetErr() != nil {
-			return nil, nil, downloadTask.GetErr()
-		}
-
-		utils.Log.Infof("当前任务下载进度：%f", func() float64 {
-			if status == nil {
-				return 0.0
-			} else {
-				return status.Progress
-			}
-		}())
-
-		if status == nil || !(status.Completed || math.Dim(100.0, status.Progress) <= 0.01) {
-			i++
-			time.Sleep(2 * time.Second)
-			status, err = downloadTask.tool.Status(downloadTask)
-		} else {
-			completed = true
-		}
-
-	}
-
-	if status == nil || !completed {
-		return nil, nil, errors.New("文件仍未下载完成")
+	status, err := waitForDownload(downloadTask, wait)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	return status, downloadTask, nil
 
+}
+
+// waitForDownload polls the offline download task until it reports completion
+// or the given wait expires. A zero or negative wait falls back to
+// defaultCloudPlayWait.
+func waitForDownload(task *DownloadTask, wait time.Duration) (*Status, error) {
+	if wait <= 0 {
+		wait = defaultCloudPlayWait
+	}
+	deadline := time.Now().Add(wait)
+
+	for {
+		status, err := task.tool.Status(task)
+		if err != nil {
+			return nil, err
+		}
+		if task.GetErr() != nil {
+			return nil, task.GetErr()
+		}
+
+		progress := 0.0
+		if status != nil {
+			progress = status.Progress
+		}
+		utils.Log.Infof("当前任务下载进度：%f", progress)
+
+		if status != nil && (status.Completed || math.Dim(100.0, status.Progress) <= 0.01) {
+			return status, nil
+		}
+
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return nil, errors.New("文件仍未下载完成")
+		}
+		sleep := downloadPollInterval
+		if remaining < sleep {
+			sleep = remaining
+		}
+		time.Sleep(sleep)
+	}
 }
 
 var ed2kFileSizeRegexp = regexp.MustCompile(`^ed2k://\|file\|[^|]+\|(\d+)\|`)

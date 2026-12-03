@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	_115 "github.com/OpenListTeam/OpenList/v4/drivers/115"
 	"github.com/OpenListTeam/OpenList/v4/internal/av"
@@ -39,7 +40,8 @@ func CloudPlay(
 	driverType string,
 	driverPath string,
 	downloadingFile model.Obj,
-	magnets []model.SourceMagnet,
+	magnet model.SourceMagnet,
+	wait time.Duration,
 ) (*model.Link, error) {
 	if driverPath == "" {
 		switch driverType {
@@ -72,46 +74,35 @@ func CloudPlay(
 		}
 	}
 
-	seen := make(map[string]struct{}, len(magnets))
-	attemptErrors := make([]error, 0, len(magnets))
-	for _, magnet := range magnets {
-		fingerprint := magnet.Fingerprint
-		if fingerprint == "" {
-			fingerprint = magnet.MagnetURI
-		}
-		if _, exists := seen[fingerprint]; exists {
-			continue
-		}
-		seen[fingerprint] = struct{}{}
-
-		link, err := attemptCloudMagnet(ctx, session, magnet)
-		if err != nil {
-			attemptErrors = append(attemptErrors, fmt.Errorf("magnet %s: %w", fingerprint, err))
-			if updateErr := updateSourceMagnetError(magnet.ID, err.Error()); updateErr != nil {
-				attemptErrors = append(attemptErrors, fmt.Errorf("record magnet %d failure: %w", magnet.ID, updateErr))
-			}
-			continue
-		}
-		if link == nil {
-			attemptErrors = append(attemptErrors, fmt.Errorf("magnet %s returned no playback link", fingerprint))
-			continue
-		}
-		if err := selectPlaybackMagnet(magnet.WorkID, magnet.ID); err != nil {
-			return nil, fmt.Errorf("select source magnet %d: %w", magnet.ID, err)
-		}
-		if err := updateSourceMagnetError(magnet.ID, ""); err != nil {
-			return nil, fmt.Errorf("clear source magnet %d failure: %w", magnet.ID, err)
-		}
-		return link, nil
+	fingerprint := magnet.Fingerprint
+	if fingerprint == "" {
+		fingerprint = magnet.MagnetURI
 	}
-
-	if len(attemptErrors) == 0 {
+	if fingerprint == "" {
 		return nil, errors.New("磁力信息获取为空")
 	}
-	return nil, errors.Join(attemptErrors...)
+
+	link, err := attemptCloudMagnet(ctx, session, magnet, wait)
+	if err != nil {
+		magnetErr := fmt.Errorf("magnet %s: %w", fingerprint, err)
+		if updateErr := updateSourceMagnetError(magnet.ID, err.Error()); updateErr != nil {
+			return nil, errors.Join(magnetErr, fmt.Errorf("record magnet %d failure: %w", magnet.ID, updateErr))
+		}
+		return nil, magnetErr
+	}
+	if link == nil {
+		return nil, fmt.Errorf("magnet %s returned no playback link", fingerprint)
+	}
+	if err := selectPlaybackMagnet(magnet.WorkID, magnet.ID); err != nil {
+		return nil, fmt.Errorf("select source magnet %d: %w", magnet.ID, err)
+	}
+	if err := updateSourceMagnetError(magnet.ID, ""); err != nil {
+		return nil, fmt.Errorf("clear source magnet %d failure: %w", magnet.ID, err)
+	}
+	return link, nil
 }
 
-func playSingleMagnet(ctx context.Context, session cloudPlaySession, magnet model.SourceMagnet) (*model.Link, error) {
+func playSingleMagnet(ctx context.Context, session cloudPlaySession, magnet model.SourceMagnet, wait time.Duration) (*model.Link, error) {
 	fileName := session.downloadingFile.GetName()
 	status, _, err := downloadMagnet(
 		ctx,
@@ -119,6 +110,7 @@ func playSingleMagnet(ctx context.Context, session cloudPlaySession, magnet mode
 		fmt.Sprintf("%s/%s", session.driverPath, session.downloadingFile.GetPath()),
 		magnet.MagnetURI,
 		fileName,
+		wait,
 	)
 	if err != nil {
 		return nil, err
